@@ -1,0 +1,55 @@
+// Themed hanging decorations for the inside of every public place: strings of little pizza slices in the pizzeria, coffee cups in
+// the café, paws in the pet shop... plus a few big ones over the hall. Everything lands in the merged room geometry, so it is cheap.
+import * as THREE from 'three';
+import * as F from './furniture.js';
+
+const PI = Math.PI, TAU = PI * 2, cache = new Map();
+const geo = (k, make) => { if (!cache.has(k)) { const g = make(); g.userData.cached = true; cache.set(k, g); } return cache.get(k); };
+const flat = (k, pts, d = 0.05) => geo(k, () => { const s = new THREE.Shape(); pts.forEach(([x, y], i) => s[i ? 'lineTo' : 'moveTo'](x, y)); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }); g.translate(0, 0, -d / 2); return g; });
+const disc = (r, d = 0.05) => geo(`disc${r}|${d}`, () => new THREE.CylinderGeometry(r, r, d, 22).rotateX(PI / 2));
+const arc = (r, t, a) => geo(`arc${r}|${t}|${a}`, () => new THREE.TorusGeometry(r, t, 8, 18, a));
+const ball = (r) => geo(`ball${r}`, () => new THREE.SphereGeometry(r, 14, 10));
+const star = (r) => flat(`star${r}`, Array.from({ length: 10 }, (_, j) => { const a = j * PI / 5 + PI / 2, q = j % 2 ? r * 0.45 : r; return [Math.cos(a) * q, Math.sin(a) * q]; }));
+const heart = () => geo('heart', () => { const s = new THREE.Shape(); s.moveTo(0, -0.26); s.bezierCurveTo(-0.46, 0.04, -0.25, 0.36, 0, 0.15); s.bezierCurveTo(0.25, 0.36, 0.46, 0.04, 0, -0.26); const g = new THREE.ExtrudeGeometry(s, { depth: 0.05, bevelEnabled: false }); g.translate(0, 0, -0.025); return g; });
+const RB = F.RB, CY = F.CY;
+// each one is about half a metre tall, hangs from its top at y = 0 and faces +z; i = its number in the string
+const MINI = {
+  pizza: (p, i) => { p(flat('slice', [[-0.27, -0.06], [0.27, -0.06], [0, -0.62]]), 0xffcf5a); p(RB(0.62, 0.12, 0.1, 0.05), 0xd98a3d, 0, -0.04); for (const s of [1, -1]) { p(disc(0.062, 0.08), 0xd8402f, -0.1 * s, -0.17); p(disc(0.055, 0.08), 0xd8402f, 0.08 * s, -0.26 - (i % 2) * 0.03); } p(disc(0.045, 0.08), 0xd8402f, 0, -0.42); p(disc(0.026, 0.09), 0x3f9a4a, 0.02, -0.33); },
+  cafe: (p, i) => { const c = [0xff8f7a, 0xffffff, 0x8ad0c2, 0xffd08a][i % 4]; p(geo('cup', () => new THREE.CylinderGeometry(0.2, 0.13, 0.3, 20)), c, 0, -0.24); p(geo('cof', () => new THREE.CylinderGeometry(0.175, 0.175, 0.02, 20)), 0x6b4226, 0, -0.088); p(arc(0.09, 0.028, TAU), c, 0.21, -0.22); p(geo('sauc', () => new THREE.CylinderGeometry(0.28, 0.2, 0.04, 22)), 0xffffff, 0, -0.41); },
+  burger: (p) => { p(geo('bun', () => new THREE.SphereGeometry(0.27, 18, 8, 0, TAU, 0, PI / 2)), 0xe08f3a, 0, -0.27); p(CY(0.3, 0.3, 0.05), 0x5cc26a, 0, -0.29); p(CY(0.27, 0.27, 0.06), 0xf04a3c, 0, -0.335); p(CY(0.28, 0.28, 0.08), 0x6b3a1f, 0, -0.4); p(CY(0.27, 0.22, 0.1), 0xe9a24f, 0, -0.49); },
+  gelato: (p, i) => { p(geo('cone', () => new THREE.ConeGeometry(0.16, 0.42, 16).rotateX(PI)), 0xe6a04a, 0, -0.5); p(ball(0.19), [0xff8fb4, 0xb98adf, 0xffe9b0, 0x9be7c4][i % 4], 0, -0.24); p(ball(0.05), 0xe5383b, 0, -0.05); },
+  market: (p, i) => { const k = i % 4; if (k === 0) { p(ball(0.2), 0xe5383b, 0, -0.28); p(CY(0.015, 0.015, 0.12), 0x6b4226, 0, -0.06); } else if (k === 1) { p(geo('car', () => new THREE.ConeGeometry(0.12, 0.5, 14).rotateX(PI)), 0xff8a2b, 0, -0.36); p(ball(0.08), 0x4caf50, 0, -0.08); } else if (k === 2) { p(ball(0.2), 0xff9f2e, 0, -0.28); p(disc(0.05), 0x4caf50, 0.05, -0.08); } else p(arc(0.22, 0.065, PI), 0xffd23f, 0, -0.1, 0, PI); },
+  mall: (p, i) => { const c = [0xff5fa8, 0x3fb6ff, 0xffb020, 0x4cc38a, 0x8b5cf6][i % 5]; p(RB(0.36, 0.42, 0.14, 0.02), c, 0, -0.36); p(arc(0.09, 0.02, PI), 0xffffff, 0, -0.15); p(star(0.11), 0xffffff, 0, -0.36, 0.08); },
+  street: (p, i) => { const c = [0xe5383b, 0x2f6fe4, 0xffb020, 0x39e6b0][i % 4]; if (i % 2) { p(geo('cap', () => new THREE.SphereGeometry(0.22, 18, 8, 0, TAU, 0, PI / 2)), c, 0, -0.34); p(geo('brim', () => new THREE.CylinderGeometry(0.2, 0.2, 0.03, 20)), 0x1f2937, 0, -0.33, 0.14); p(ball(0.03), 0xffffff, 0, -0.12); } else { p(flat('bolt', [[0.02, 0], [-0.17, -0.32], [-0.02, -0.32], [-0.1, -0.6], [0.18, -0.22], [0.04, -0.22], [0.14, 0]]), c); } },
+  boutique: (p, i) => { const c = [0xbdf3ff, 0xffc4e4, 0xffe9a8][i % 3]; p(geo('gemT', () => new THREE.CylinderGeometry(0.14, 0.23, 0.1, 8)), c, 0, -0.12); p(geo('gemB', () => new THREE.CylinderGeometry(0.23, 0.005, 0.3, 8)), new THREE.Color(c).multiplyScalar(0.88).getHex(), 0, -0.32); p(CY(0.012, 0.012, 0.08), 0xd9b64a, 0, -0.03); },
+  surf: (p, i) => { const c = [0xff5c8a, 0xffd34e, 0x3fb6ff, 0xff7a3d][i % 4]; if (i % 3 === 2) { for (let j = 0; j < 5; j++) p(disc(0.1, 0.03), 0xff8fb4, Math.cos(j * TAU / 5) * 0.13, -0.28 + Math.sin(j * TAU / 5) * 0.13); p(ball(0.06), 0xffd34e, 0, -0.28); } else { p(geo('board', () => new THREE.SphereGeometry(1, 14, 10).scale(0.13, 0.31, 0.03)), c, 0, -0.31); p(geo('strip', () => new THREE.SphereGeometry(1, 12, 10).scale(0.03, 0.3, 0.035)), 0xffffff, 0, -0.31); } },
+  petshop: (p, i) => { if (i % 3 === 2) { p(RB(0.3, 0.09, 0.07, 0.03), 0xffffff, 0, -0.26); for (const s of [-1, 1]) for (const q of [-1, 1]) p(ball(0.065), 0xffffff, s * 0.17, -0.26 + q * 0.045); } else { const c = i % 2 ? 0xff9ec7 : 0xc9813f; p(disc(0.15), c, 0, -0.36); for (const [x, y] of [[-0.18, -0.2], [-0.065, -0.1], [0.065, -0.1], [0.18, -0.2]]) p(disc(0.065), c, x, y); } },
+  dealer: (p, i) => { if (i % 3 === 2) { p(arc(0.18, 0.075, TAU), 0x23232b, 0, -0.28); p(disc(0.11, 0.06), 0xd9dde5, 0, -0.28); } else for (let a = 0; a < 5; a++) for (let b = 0; b < 4; b++) p(geo('chk', () => new THREE.BoxGeometry(0.1, 0.1, 0.03)), (a + b) % 2 ? 0x1b1b22 : 0xffffff, -0.2 + a * 0.1, -0.08 - b * 0.1); },
+  library: (p, i) => { const c = [0xc8553d, 0x3f7fd1, 0x4cae7a, 0x7c5cff][i % 4]; for (const s of [-1, 1]) { p(RB(0.26, 0.34, 0.035, 0.01), c, s * 0.125, -0.22, -0.02, s * -0.35); p(RB(0.235, 0.3, 0.035, 0.01), 0xfff8ea, s * 0.118, -0.22, 0.015, s * -0.35); for (let j = 0; j < 4; j++) p(geo('ln', () => new THREE.BoxGeometry(0.15, 0.012, 0.01)), 0x9a86b8, s * 0.118, -0.14 - j * 0.055, 0.04, s * -0.35); } },
+  bank: (p, i) => { p(disc(0.22, 0.05), 0xffc83d, 0, -0.26); p(arc(0.2, 0.025, TAU), 0xe39a16, 0, -0.26, 0.02); if (i % 2) p(star(0.11), 0xfff0b0, 0, -0.26, 0.03); else { p(RB(0.05, 0.2, 0.03, 0.01), 0xe39a16, 0, -0.26, 0.03); p(RB(0.14, 0.04, 0.03, 0.01), 0xe39a16, 0, -0.2, 0.03); p(RB(0.14, 0.04, 0.03, 0.01), 0xe39a16, 0, -0.32, 0.03); } },
+  cityhall: (p, i) => { p(flat('pen', [[-0.2, 0], [0.2, 0], [0.2, -0.5], [0, -0.36], [-0.2, -0.5]], 0.03), i % 2 ? 0x7c5cff : 0xffffff); p(star(0.12), i % 2 ? 0xffd34e : 0x7c5cff, 0, -0.2, 0.03); },
+  hospital: (p, i) => { if (i % 2) p(heart(), 0xff7a96, 0, -0.28); else { p(disc(0.22, 0.03), 0xffffff, 0, -0.26); p(RB(0.1, 0.3, 0.05, 0.015), 0xe8384f, 0, -0.26, 0.015); p(RB(0.3, 0.1, 0.05, 0.015), 0xe8384f, 0, -0.26, 0.015); } },
+  school: (p, i) => { const c = [0xffc83d, 0xff5c7a, 0x3fa9f5, 0x4cae7a][i % 4]; if (i % 3 === 2) p(star(0.22), 0xffd34e, 0, -0.26); else { p(geo('pcl', () => new THREE.CylinderGeometry(0.06, 0.06, 0.36, 6)), c, 0, -0.24); p(geo('pct', () => new THREE.ConeGeometry(0.06, 0.13, 6).rotateX(PI)), 0xf6d7a8, 0, -0.485); p(geo('pcl2', () => new THREE.ConeGeometry(0.025, 0.05, 6).rotateX(PI)), 0x3b2d3a, 0, -0.53); p(CY(0.062, 0.062, 0.07), 0xff9fb0, 0, -0.04); } },
+  community: (p, i) => { const c = [0xff5c7a, 0xffd34e, 0x4cc38a, 0x3fb6ff, 0x7c5cff][i % 5]; if (i % 2) { p(ball(0.09), c, -0.08, -0.45); p(RB(0.035, 0.38, 0.035, 0.01), c, 0, -0.27); p(RB(0.16, 0.08, 0.035, 0.01), c, 0.07, -0.12, 0, 0, -0.4); } else { p(geo('pal', () => new THREE.CylinderGeometry(0.25, 0.25, 0.04, 24).rotateX(PI / 2).scale(1, 0.78, 1)), 0xe2b06a, 0, -0.26); [0xff5c7a, 0xffd34e, 0x4cc38a, 0x3fb6ff].forEach((q, j) => p(disc(0.04, 0.07), q, -0.14 + j * 0.09, -0.19 - (j % 3 ? 0 : 0.08))); } },
+  cinema: (p, i) => { if (i % 3 === 0) p(star(0.24), 0xffd34e, 0, -0.27); else if (i % 3 === 1) { p(geo('pop', () => new THREE.CylinderGeometry(0.17, 0.12, 0.3, 16)), 0xe5383b, 0, -0.38); for (let j = 0; j < 7; j++) p(ball(0.07), 0xfff3c9, Math.cos(j * 2.4) * 0.1 * (j ? 1 : 0), -0.19 + (j ? 0 : 0.05), Math.sin(j * 2.4) * 0.1 * (j ? 1 : 0)); } else { p(disc(0.23, 0.05), 0x2b2350, 0, -0.26); for (let j = 0; j < 5; j++) p(disc(0.055, 0.07), 0xffffff, Math.cos(j * TAU / 5) * 0.135, -0.26 + Math.sin(j * TAU / 5) * 0.135); } },
+  bowling: (p, i) => { if (i % 3 === 2) { p(ball(0.2), [0xe5383b, 0x7c5cff][i % 2], 0, -0.3); for (const [x, y] of [[-0.05, 0.05], [0.05, 0.05], [0, -0.03]]) p(ball(0.025), 0x1b1420, x, -0.3 + y, 0.18); } else { p(geo('pin', () => new THREE.LatheGeometry([[0, 0], [0.07, 0], [0.11, 0.17], [0.08, 0.32], [0.045, 0.41], [0.065, 0.5], [0.03, 0.57], [0, 0.575]].map((a) => new THREE.Vector2(...a)), 18)), 0xffffff, 0, -0.6); p(CY(0.053, 0.056, 0.03), 0xe5383b, 0, -0.2); } },
+  hotel: (p, i) => { if (i % 2) { for (let j = -3; j <= 3; j++) p(RB(0.075, 0.32, 0.05, 0.03), j % 2 ? 0xff9f8a : 0xffc4ae, Math.sin(j * 0.32) * 0.17, -0.44 + Math.cos(j * 0.32) * 0.17, 0, 0, -j * 0.32); } else p(star(0.2), 0xffd9a0, 0, -0.26); },
+};
+
+// giant shopping bags floating over the mall's open middle, between two floors; list = [x, y, z, scale]
+export function hangBags(parent, list) {
+  list.forEach(([x, y, z, s], i) => { const g = new THREE.Group(); MINI.mall((gm, c, px = 0, py = 0, pz = 0, r = 0, rz = 0) => F.P(g, gm, c, px, py, pz, r, 0, rz), i); g.position.set(x, y, z); g.scale.setScalar(s); g.rotation.y = i * 0.7; F.P(g, F.CY(0.006, 0.006, 1), 0xffffff, 0, 0.44, 0); parent.add(g); });
+}
+
+export function themeRoom(place, { deco, CEIL }) {
+  const make = MINI[place.id]; if (!make) return 0;
+  let count = 0;
+  const hang = (x, y, z, s, i, ry = 0, drop = 0) => { const g = new THREE.Group(); make((gm, c, px = 0, py = 0, pz = 0, r = 0, rz = 0) => F.P(g, gm, c, px, py, pz, r, 0, rz), i); g.position.set(x, y, z); g.rotation.y = ry; g.scale.setScalar(s); deco.add(g); if (drop > 0.02) F.P(deco, F.CY(0.012, 0.012, 1), 0xffffff, x, y + drop / 2, z).scale.y = drop; count++; };
+  // strings across the hall, sagging a little between the hooks
+  const string = (z, n, x0, x1, off) => { const top = CEIL - 0.12, bays = 3; let prev = null; for (let i = 0; i <= n; i++) { const k = i / n, y = top - Math.abs(Math.sin(k * PI * bays)) * 0.3, x = x0 + (x1 - x0) * k; if (prev) { const dx = x - prev[0], dy = y - prev[1], l = Math.hypot(dx, dy); const c = F.P(deco, geo('cord', () => new THREE.BoxGeometry(1, 0.018, 0.018)), 0xffffff, (x + prev[0]) / 2, (y + prev[1]) / 2, z, 0, 0, Math.atan2(dy, dx)); c.scale.x = l; } prev = [x, y]; if (i && i < n) hang(x, y, z, 0.72, i + off); } };
+  const many = place.id === 'pizza' ? 30 : 22;
+  [[5.2, 0], [-1.6, 1]].forEach(([z, o]) => { if (place.type === 'community' && z < 6) return; string(z, many, -12.6, 12.6, o); });
+  // a few big ones above the hall
+  [[-11.6, 1.8], [11.6, 1.8]].forEach(([x, z], i) => { if (place.type === 'community') return; hang(x, CEIL - 0.3, z, 1.35, i, x < 0 ? 0.9 : -0.9, 0.3); });
+  return count;
+}

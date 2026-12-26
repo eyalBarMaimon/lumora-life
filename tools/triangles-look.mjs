@@ -1,0 +1,8 @@
+// What is drawn most: node tools/triangles-look.mjs. Counts triangles in view per group, at three places, and tries what each part costs.
+import { boot } from './_boot.mjs';
+const { ev, p, done } = await boot({ size: [1920, 1080] }); await p.waitForTimeout(4000);
+for (const at of [[0, 24, 3.1], [-129, -110, 3], [60, 40, 1]]) { await ev(([x, z, r]) => { const l = window.__lumora; l.player.teleport(x, z, r); l.cam.yaw = r + Math.PI; l.cam.snap(l.player.pos); }, at); await p.waitForTimeout(3500);
+  console.log(at.join(), JSON.stringify(await ev(() => { const l = window.__lumora, T = l.THREE, c = l.cam.camera, F = new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)); const m = {}; let tot = 0, sh = 0, calls = 0; const tri = (o) => { const g = o.geometry, n = (g.index ? g.index.count : g.attributes.position?.count || 0) / 3; return n * (o.isInstancedMesh ? o.count : 1); };
+    const name = (o) => { const r = []; let q = o; while (q && q !== l.scene) { if (q.name) r.push(q.name); else if (q.isBone || q.isSkinnedMesh) { return 'characters'; } q = q.parent; } return r.slice(-2).reverse().join('>') || `${o.type}/${o.parent?.children.length}/${o.geometry.type}/${Math.round(tri(o))}`; };
+    l.scene.traverseVisible((o) => { if (!o.isMesh || !o.geometry) return; const n = tri(o); if (o.castShadow) sh += n; if (o.frustumCulled && !F.intersectsObject(o)) return; const k = name(o); (m[k] ||= [0, 0])[0] += n; m[k][1]++; tot += n; calls++; }); return { tot: Math.round(tot), shadowCasters: Math.round(sh), calls, top: Object.entries(m).sort((a, b) => b[1][0] - a[1][0]).slice(0, 22).map(([k, [n, q]]) => `${k}: ${Math.round(n / 1000)}k/${q}`) }; }), null, 0)); }
+await done();

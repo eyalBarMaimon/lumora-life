@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Character lineup test</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#dfe8f5}</style></head>
+<body>
+<script type="module">
+// Visual check of the character model at real scale: a lineup of random looks next to a 2.2 m door and a 0.45 m bench.
+// Open http://localhost:5173/tools/char-test.html (?face=1 for close-ups, ?pose=walk|sit|run)
+import * as THREE from 'three';
+import { buildCharacter, randomLook } from '../src/world/character.js';
+const q = new URLSearchParams(location.search);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight); renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true;
+document.body.append(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xdfe8f5);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x9a8f7a, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(3, 6, 5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 }); scene.add(sun);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshStandardMaterial({ color: 0xcfc8bb })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+// reference: door 1.0 x 2.2 m and bench seat 0.45 m
+const frame = new THREE.MeshStandardMaterial({ color: 0x6b4a33 });
+for (const x of [-0.55, 0.55]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.25, 0.12), frame); p.position.set(-4.2 + x, 1.125, 0); scene.add(p); }
+const lintel = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.1, 0.12), frame); lintel.position.set(-4.2, 2.25, 0); scene.add(lintel);
+const bench = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.06, 0.45), frame); bench.position.set(4.2, 0.45, 0); scene.add(bench);
+const n = q.has('face') ? 4 : 6;
+let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+const chars = [];
+for (let i = 0; i < n; i++) {
+  const c = buildCharacter(randomLook(rnd, { wild: true }));
+  c.root.position.set((i - (n - 1) / 2) * 1.05, 0, 0); scene.add(c.root); chars.push(c);
+}
+const sitter = buildCharacter(randomLook(rnd)); sitter.root.position.set(4.2, 0, 0.05); scene.add(sitter.root);
+const cam = new THREE.PerspectiveCamera(q.has('face') ? 18 : 35, innerWidth / innerHeight, 0.05, 100);
+if (q.has('face')) { cam.position.set(0, 1.62, 2.6); cam.lookAt(0, 1.55, 0); } else { cam.position.set(0, 1.5, 9); cam.lookAt(0, 1.0, 0); }
+const pose = q.get('pose');
+let t = 0; const clock = new THREE.Clock();
+function frame_() {
+  const dt = Math.min(0.05, clock.getDelta()); t += dt;
+  for (const c of chars) c.animate(dt, pose === 'walk' ? 1 : pose === 'run' ? 1.8 : 0, pose === 'sit' ? 'sit' : 'ground', { seatY: 0.5 });
+  sitter.animate(dt, 0, 'sit', { seatY: 0.5 });
+  renderer.render(scene, cam); requestAnimationFrame(frame_);
+}
+frame_();
+window.__ready = true;
+</script>
+</body></html>

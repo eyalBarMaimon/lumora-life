@@ -7,9 +7,10 @@ const TOKEN_KEY = 'lumora.session';
 class ServerAdapter {
   constructor() { this.mode = 'cloud'; this.session = JSON.parse(store.getItem(TOKEN_KEY) || 'null'); }
   async req(path, method = 'GET', body) {
+    const json = body ? JSON.stringify(body) : undefined;
     const r = await fetch('/api' + path, {
       method, headers: { 'Content-Type': 'application/json', ...(this.session ? { Authorization: 'Bearer ' + this.session.token } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
+      body: json, keepalive: !!json && json.length < 60000,   // a save still lands if the page reloads for an update
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || 'network');
@@ -28,6 +29,8 @@ class ServerAdapter {
   async report(id) { return this.req(`/posts/${id}/report`, 'POST', {}); }
   async block(username) { return this.req('/block', 'POST', { username }); }
   async user(name) { try { return await this.req('/users/' + encodeURIComponent(name)); } catch { return null; } }
+  async homes() { return (await this.req('/homes')).homes; }
+  async claimHome(id) { try { return { ok: true, homes: (await this.req('/homes/claim', 'POST', { id })).homes }; } catch (e) { return { ok: false, error: e.message }; } }
 }
 
 // ---- Offline fallback (stores in this browser only) ----
@@ -80,6 +83,13 @@ class LocalAdapter {
   async like(id) { const [d, u] = this.me(); const p = d.posts.find((x) => x.id === id); if (p) { const i = p.likes.indexOf(u.username); if (i >= 0) p.likes.splice(i, 1); else p.likes.push(u.username); } lput(d); }
   async report(id) { const d = ldb(); d.posts = d.posts.filter((x) => x.id !== id); lput(d); }
   async block(name) { const [d, u] = this.me(); if (!u.blocked.includes(name.toLowerCase())) u.blocked.push(name.toLowerCase()); lput(d); }
+  async homes() { return ldb().homes || {}; }
+  async claimHome(id) {
+    const [d, u] = this.me(); d.homes = d.homes || {};
+    const o = d.homes[id]; if (o && o.toLowerCase() !== u.username.toLowerCase()) return { ok: false, error: 'home_taken' };
+    for (const [k, v] of Object.entries(d.homes)) if (v.toLowerCase() === u.username.toLowerCase()) delete d.homes[k];
+    d.homes[id] = u.username; lput(d); return { ok: true, homes: d.homes };
+  }
   async user(name) { const u = ldb().users[name.toLowerCase()]; return u ? { username: u.username, avatar: u.avatar, level: u.save?.level || 1 } : null; }
 }
 

@@ -1,5 +1,5 @@
-// Mini-games: job shifts, bowling, arcade, fair ring-toss, school lessons, cinema films.
-import { h, openPanel, closePanel, setPanelBody } from './dom.js';
+// Mini-games: job shifts, bowling, arcade, fair ring-toss, school lessons.
+import { h, icon, openPanel, closePanel, setPanelBody } from './dom.js';
 import { t, L } from '../core/i18n.js';
 import { LESSONS } from '../world/data.js';
 
@@ -42,53 +42,16 @@ export function jobShift(job, rankMult, onDone) {
   next();
 }
 
-// Bowling: stop the moving aim marker close to the center
-export function bowling(onDone) {
-  let frame = 0, score = 0, pos = 0, dir = 1, raf = 0, rolling = false;
-  const body = h('div', { class: 'mg' });
-  openPanel({ title: t('bowling'), icon: '🎳', body, onClose: () => cancelAnimationFrame(raf) });
-  const lane = h('div', { class: 'lane' }, h('div', { class: 'pins' }, '🎳'), h('div', { class: 'aim' }), h('div', { class: 'ball' }, '🔵'));
-  const info = h('div', { class: 'mg-top' });
-  const btn = h('button', { class: 'btn primary', onclick: roll }, t('throw'));
-  body.append(info, lane, btn);
-  const upd = () => { info.innerHTML = ''; info.append(`${t('frame')} ${Math.min(frame + 1, 5)}/5`, h('span', {}, `🎯 ${score}`)); };
-  upd();
-  (function loop() { if (!rolling) { pos += dir * 0.022; if (Math.abs(pos) > 1) dir *= -1; lane.querySelector('.ball').style.left = `${50 + pos * 42}%`; } raf = requestAnimationFrame(loop); })();
-  function roll() {
-    if (rolling || frame >= 5) return;
-    rolling = true;
-    const acc = 1 - Math.min(1, Math.abs(pos));
-    const pins = Math.max(0, Math.min(10, Math.round(acc * 10 + (Math.random() - 0.5) * 2)));
-    score += pins; frame++;
-    lane.querySelector('.ball').classList.add('go');
-    setTimeout(() => {
-      lane.querySelector('.ball').classList.remove('go');
-      info.innerHTML = ''; info.append(pins === 10 ? '💥 STRIKE!' : `${pins} ${t('pins')}`, h('span', {}, `🎯 ${score}`));
-      rolling = false;
-      if (frame >= 5) { btn.remove(); body.append(h('div', { class: 'mg-result' }, h('p', {}, t('bowling_result', { s: score })), h('button', { class: 'btn primary', onclick: closePanel }, t('great')))); onDone(score); }
-      else setTimeout(upd, 700);
-    }, 700);
-  }
-}
+// Bowling and the arcade machines are big 3D games: they are loaded when somebody plays
+export const bowling = (onDone) => import('./bowlplay.js').then((m) => m.openBowling(onDone));
 
-// Arcade: tap the stars for 15 seconds
-export function arcade(onDone) {
-  let hits = 0, left = 15, timer = 0, moveT = 0;
-  const body = h('div', { class: 'mg' });
-  openPanel({ title: t('arcade'), icon: '🕹️', body, onClose: () => { clearInterval(timer); clearInterval(moveT); } });
-  const info = h('div', { class: 'mg-top' });
-  const field = h('div', { class: 'arcade-field' });
-  body.append(info, field);
-  const star = h('button', { class: 'star', onclick: () => { hits++; place(); } }, '⭐');
-  field.append(star);
-  const place = () => { star.style.left = `${5 + Math.random() * 80}%`; star.style.top = `${5 + Math.random() * 75}%`; upd(); };
-  const upd = () => { info.innerHTML = ''; info.append(`⏱️ ${left}s`, h('span', {}, `⭐ ${hits}`)); };
-  place();
-  moveT = setInterval(place, 900);
-  timer = setInterval(() => {
-    left--; upd();
-    if (left <= 0) { clearInterval(timer); clearInterval(moveT); field.remove(); body.append(h('div', { class: 'mg-result' }, h('p', {}, t('arcade_result', { s: hits })), h('button', { class: 'btn primary', onclick: closePanel }, t('great')))); onDone(hits); }
-  }, 1000);
+// done(n) gets 0..30 for the game that was played (null = left in the middle) and returns the money that was won
+export const arcade = (onDone, id) => import('./arcadeplay.js').then((m) => m.openArcade(id, onDone));
+// one card for every machine: its picture, what you do there and the price
+export function arcadeCards(price, play) {
+  const box = h('div', { class: 'ar-cards' });
+  import('../world/arcade3d.js').then(({ ARCADE, screenArt }) => box.append(...ARCADE.map((g) => h('button', { class: 'ar-card', 'data-game': g.id, onclick: () => play(g.id) }, h('img', { src: screenArt(g.id).image.toDataURL('image/jpeg', 0.86), alt: '' }), h('b', {}, L(g.name)), h('small', {}, L(g.about)), h('em', {}, icon('coin'), `${price} ₪`)))));
+  return box;
 }
 
 // Fair ring toss: 3 throws, stop the swinging ring over the bottle
@@ -128,16 +91,3 @@ export function lesson(onDone) {
   show();
 }
 
-// Cinema: short original animated film made of emoji scenes
-export function movie(m, onDone) {
-  let k = 0, timer = 0;
-  const screen = h('div', { class: 'movie-screen' });
-  openPanel({ title: L(m.name), icon: '🎬', body: screen, onClose: () => clearInterval(timer) });
-  const show = () => { screen.innerHTML = ''; screen.append(h('div', { class: 'scene' }, m.scenes[k]), h('div', { class: 'subtitle' }, t(`movie_${m.id}_${k}`))); };
-  show();
-  timer = setInterval(() => {
-    k++;
-    if (k >= m.scenes.length) { clearInterval(timer); screen.innerHTML = ''; screen.append(h('div', { class: 'scene' }, '🎉'), h('div', { class: 'subtitle' }, t('the_end')), h('button', { class: 'btn primary', onclick: closePanel }, t('great'))); onDone(); return; }
-    show();
-  }, 2600);
-}

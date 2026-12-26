@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { buildCharacter, randomLook } from './character.js';
 import { BLOCKS, NPC_NAMES, NPC_LINES, WORLD, districtAt } from './data.js';
+import { groundAt } from './terrain.js';
+import { charRange } from './mats.js';
 
 const SPECIAL = [
   { id: 'sailor', name: { en: 'Old Captain Rafi', he: 'רב החובל רפי' }, pos: [-20, WORLD.beachZ + 13], route: 'idle',
@@ -19,7 +21,7 @@ export function createNPCs(scene, count = 34) {
     scene.add(c.root);
     const kind = i < 6 ? 'plaza' : i < 10 ? 'beach' : 'block';
     const bx = BLOCKS[Math.floor(rnd() * 5)], bz = BLOCKS[Math.floor(rnd() * 4)];
-    const n = { c, name: NPC_NAMES[i % NPC_NAMES.length], line: NPC_LINES[i % NPC_LINES.length], kind, bx, bz, t: rnd() * 100, speed: 2 + rnd() * 1.5, pause: 0, dir: rnd() < 0.5 ? 1 : -1, talking: 0 };
+    const n = { c, name: NPC_NAMES[i % NPC_NAMES.length], line: NPC_LINES[i % NPC_LINES.length], kind, bx, bz, t: rnd() * 100, speed: 1.6 + rnd() * 0.5, pause: 0, dir: rnd() < 0.5 ? 1 : -1, talking: 0 };
     n.pos = new THREE.Vector3();
     place(n, 0);
     list.push(n);
@@ -55,7 +57,7 @@ export function createNPCs(scene, count = 34) {
     for (const n of list) {
       const c = n.c;
       const dPlayer = Math.hypot(pp.x - n.pos.x, pp.z - n.pos.z);
-      if (dPlayer > 140) { c.root.visible = false; if (n.kind !== 'idle') { n.t += dt; place(n, dt); n.pos.copy(n.target); } continue; }
+      if (dPlayer > charRange()) { c.root.visible = false; if (n.kind !== 'idle') { n.t += dt; place(n, dt); n.pos.copy(n.target); } continue; }
       c.root.visible = true;
       let speed = 0;
       if (n.talking > 0) {
@@ -66,7 +68,7 @@ export function createNPCs(scene, count = 34) {
         const tx = concert.x - 6 + (i % 3) * 3, tz = concert.z - 8 + Math.floor(i / 3) * 2.5;
         const dx = tx - n.pos.x, dz = tz - n.pos.z; const d = Math.hypot(dx, dz);
         if (d > 0.5) { n.pos.x += (dx / d) * 3 * dt; n.pos.z += (dz / d) * 3 * dt; c.root.rotation.y = Math.atan2(dx, dz); speed = 1; }
-        else { c.root.rotation.y = Math.atan2(concert.x - n.pos.x, concert.z - n.pos.z); c.body.position.y = Math.abs(Math.sin(performance.now() / 200 + i)) * 0.4; }
+        else { c.root.rotation.y = Math.atan2(concert.x - n.pos.x, concert.z - n.pos.z); c.animate(dt, 0, 'dance'); }
       } else if (n.kind !== 'idle') {
         n.t += dt;
         place(n, dt);
@@ -75,11 +77,12 @@ export function createNPCs(scene, count = 34) {
           const step = Math.min(d, n.speed * dt * 1.6);
           n.pos.x += (dx / d) * step; n.pos.z += (dz / d) * step;
           c.root.rotation.y = Math.atan2(dx, dz);
-          speed = d > 0.2 ? 1 : 0;
+          speed = d > 0.2 ? n.speed / 4.3 : 0;
           if (d > 10) n.pos.copy(n.target);
         }
       }
-      c.root.position.set(n.pos.x, n.kind === 'block' ? 0.25 : n.kind === 'plaza' ? 0.39 : n.kind === 'beach' ? 0.2 : 0.3, n.pos.z);
+      c.root.position.set(n.pos.x, groundAt(n.pos.x, n.pos.z), n.pos.z);
+      c.setShadow?.(dPlayer < 40);
       if (!(concert && n.kind === 'plaza' && speed === 0)) c.animate(dt, speed);
     }
   }

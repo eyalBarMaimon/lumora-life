@@ -1,4 +1,6 @@
-// Navigation: shortest path along the road grid (+ forest trails), ground arrows, compass arrow, ETA, arrival.
+// Navigation: the player's route is the fastest walkable line (A* on an obstacle grid, then straightened),
+// not the road grid. findPath (roads + forest trails) is still used by buses and residents.
+// Ground arrows, compass arrow, ETA, arrival.
 import * as THREE from 'three';
 import { ROAD_LINES, BUS_STOPS } from '../world/data.js';
 import { bus } from '../core/events.js';
@@ -26,6 +28,7 @@ function segEnds(pr) {
 }
 // forest trails connect to the road grid at (20,-200)
 function trail(p) {
+  if (p.x > 262 && p.z > -212) return [{ x: p.x, z: p.z }, { x: 474, z: p.z }, { x: 474, z: 60 }, { x: 210, z: 60 }, { x: 200, z: 60 }];   // the streets of the neighborhoods
   if (p.z > -204) return null;
   if (p.x < -60 && p.z < -270) return [{ x: p.x, z: p.z }, { x: -150, z: -290 }, { x: 20, z: -240 }, { x: 20, z: -200 }];
   if (p.x > 60 && p.z < -260) return [{ x: p.x, z: p.z }, { x: 160, z: -300 }, { x: 20, z: -240 }, { x: 20, z: -200 }];
@@ -71,6 +74,70 @@ export function findPath(from, to) {
   // dedupe
   return pts.filter((p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z) > 0.5);
 }
+// ---------- direct routes: occupancy grid built from the city colliders ----------
+const GX0 = -292, GZ0 = -454, CELL = 2, GW = 482, GH = 379;
+let grid = null;
+// add = keep what is already marked (an area that was built later)
+export function setNavObstacles(colliders, pad = 0.9, add = false) {
+  if (!add || !grid) grid = new Uint8Array(GW * GH);
+  const mark = (x0, x1, z0, z1) => {
+    const i0 = Math.max(0, Math.floor((x0 - GX0) / CELL)), i1 = Math.min(GW - 1, Math.floor((x1 - GX0) / CELL));
+    const j0 = Math.max(0, Math.floor((z0 - GZ0) / CELL)), j1 = Math.min(GH - 1, Math.floor((z1 - GZ0) / CELL));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) grid[j * GW + i] = 1;
+  };
+  for (const c of colliders) {
+    if (c.minX != null) mark(c.minX - pad, c.maxX + pad, c.minZ - pad, c.maxZ + pad);
+    else if (c.r != null && c.r > 0.7) mark(c.x - c.r - pad * 0.5, c.x + c.r + pad * 0.5, c.z - c.r - pad * 0.5, c.z + c.r + pad * 0.5);
+  }
+}
+const cellOf = (p) => [Math.max(0, Math.min(GW - 1, Math.floor((p.x - GX0) / CELL))), Math.max(0, Math.min(GH - 1, Math.floor((p.z - GZ0) / CELL)))];
+const centre = (i, j) => ({ x: GX0 + (i + 0.5) * CELL, z: GZ0 + (j + 0.5) * CELL });
+function freeNear(i, j) {
+  if (!grid[j * GW + i]) return [i, j];
+  for (let r = 1; r < 12; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+    if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+    const a = i + di, b = j + dj; if (a >= 0 && b >= 0 && a < GW && b < GH && !grid[b * GW + a]) return [a, b];
+  }
+  return [i, j];
+}
+function lineFree(a, b) {
+  const d = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(d / (CELL * 0.5));
+  for (let k = 1; k < n; k++) { const [i, j] = cellOf({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n }); if (grid[j * GW + i]) return false; }
+  return true;
+}
+export function findDirectPath(from, to) {
+  if (!grid) return findPath(from, to);
+  if (lineFree(from, to)) return [{ x: from.x, z: from.z }, { x: to.x, z: to.z }];
+  const [si, sj] = freeNear(...cellOf(from)), [ti, tj] = freeNear(...cellOf(to));
+  const N = GW * GH, gs = new Float32Array(N).fill(Infinity), came = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+  const heap = [], push = (k, f) => { heap.push([f, k]); let c = heap.length - 1; while (c) { const p = (c - 1) >> 1; if (heap[p][0] <= heap[c][0]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; c = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let m = c; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === c) break; [heap[m], heap[c]] = [heap[c], heap[m]]; c = m; } } return top; };
+  const h = (i, j) => { const dx = Math.abs(i - ti), dz = Math.abs(j - tj); return Math.max(dx, dz) + 0.4142 * Math.min(dx, dz); };
+  const start = sj * GW + si, goal = tj * GW + ti;
+  gs[start] = 0; push(start, h(si, sj));
+  let found = false, iter = 0;
+  while (heap.length && iter++ < 120000) {
+    const [, k] = pop(); if (closed[k]) continue; closed[k] = 1;
+    if (k === goal) { found = true; break; }
+    const i = k % GW, j = (k / GW) | 0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue;
+      const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= GW || b >= GH) continue;
+      const nk = b * GW + a; if (grid[nk] || closed[nk]) continue;
+      if (di && dj && (grid[j * GW + a] || grid[b * GW + i])) continue;     // no corner cutting
+      const ng = gs[k] + (di && dj ? 1.4142 : 1);
+      if (ng < gs[nk]) { gs[nk] = ng; came[nk] = k; push(nk, ng + h(a, b)); }
+    }
+  }
+  if (!found) return findPath(from, to);
+  const cells = []; for (let k = goal; k !== -1; k = came[k]) cells.unshift(centre(k % GW, (k / GW) | 0));
+  // string-pull: keep only the corners needed to stay clear of obstacles
+  const raw = [{ x: from.x, z: from.z }, ...cells, { x: to.x, z: to.z }], out = [raw[0]];
+  let a = 0;
+  while (a < raw.length - 1) { let b = raw.length - 1; while (b > a + 1 && !lineFree(raw[a], raw[b])) b--; out.push(raw[b]); a = b; }
+  return out;
+}
+
 export const pathLength = (pts) => pts.reduce((s, p, i) => (i ? s + Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z) : 0), 0);
 export const nearestStop = (p) => BUS_STOPS.reduce((a, b) => (Math.hypot(b.pos[0] - p.x, b.pos[1] - p.z) < Math.hypot(a.pos[0] - p.x, a.pos[1] - p.z) ? b : a));
 
@@ -100,7 +167,7 @@ export function createNav(scene) {
       bus.emit('navChanged', nav);
     },
     cancel() { nav.active = false; arrows.forEach((a) => (a.visible = false)); beacon.visible = false; bus.emit('navChanged', nav); },
-    repath(from) { nav.path = findPath(from, nav.target); },
+    repath(from) { nav.path = findDirectPath(from, nav.target); },
     afterBusRide(from) { // continue on foot after the bus ride
       if (!nav.active) return;
       nav.phase = 'go'; nav.mode = 'walk'; nav.target = nav.final; nav.repath(from); bus.emit('navChanged', nav);

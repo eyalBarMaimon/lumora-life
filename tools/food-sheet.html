@@ -1,0 +1,10 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/src/styles.css">
+<style>body{background:#fff;margin:0;padding:8px;overflow:auto}#g{display:grid;grid-template-columns:repeat(10,130px);gap:6px}#g div.c{font:11px sans-serif;text-align:center}</style></head>
+<body><div id="g"></div><script type="module">
+import { FOOD_MODEL_IDS } from '/src/world/foods3d.js';
+import { photo } from '/src/ui/thumbs.js';
+const g = document.getElementById('g');
+const only = new URLSearchParams(location.search).get('ids');
+for (const id of only ? only.split(',') : FOOD_MODEL_IDS) { const c = document.createElement('div'); c.className = 'c'; c.append(photo({ kind: 'food', id, bg: 'linear-gradient(135deg,#ffe8cc,#fff)' }), id); g.append(c); }
+window.done = () => !document.querySelector('.ph.loading');
+</script></body></html>

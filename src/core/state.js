@@ -1,7 +1,7 @@
 // Game state: one serializable object, plus helpers that change it and announce the change on the bus.
 import { bus } from './events.js';
 import { api } from './api.js';
-import { CLOTHES } from '../world/data.js';
+import { CLOTHES, JOBS } from '../world/data.js';
 
 export const SAVE_VERSION = 1;
 
@@ -48,14 +48,17 @@ export function loadInto(data) {
   for (const k of Object.keys(base)) {
     if (base[k] && typeof base[k] === 'object' && !Array.isArray(base[k]) && data?.[k] && typeof data[k] === 'object') merged[k] = { ...base[k], ...data[k] };
   }
+  // free items that were added after this save was made
+  if (Array.isArray(merged.wardrobe)) { const have = new Set(merged.wardrobe); for (const id of base.wardrobe) if (!have.has(id)) merged.wardrobe.push(id); }
   S.state = merged;
 }
 
 export function markDirty() { S.dirty = true; }
 
-let saving = false;
+let saving = false, frozen = false;
+export function freeze() { frozen = true; }   // another tab plays now: this one must not write over it
 export async function saveNow(reason = 'auto') {
-  if (!api?.session || saving) return false;
+  if (!api?.session || saving || frozen) return false;
   saving = true;
   try {
     await api.save(S.state);
@@ -70,6 +73,19 @@ export async function saveNow(reason = 'auto') {
 setInterval(() => { if (S.dirty) saveNow('auto'); }, 20000);
 window.addEventListener('beforeunload', () => { if (S.dirty && api?.session) saveNow('unload'); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.dirty) saveNow('hidden'); });
+// Live updates: every open tab and every signed-in player gets a new version as soon as it is published.
+// Dev: Vite reloads open pages itself, so save right before. Built game: poll the server's build id, save, then reload.
+if (import.meta.hot) import.meta.hot.on('vite:beforeFullReload', () => { if (api?.session) saveNow('update'); });
+if (!import.meta.env?.DEV) {
+  let seen = null;
+  setInterval(async () => {
+    try {
+      const v = (await (await fetch('/api/health', { cache: 'no-store' })).json()).version;
+      if (seen && v && v !== seen) { bus.emit('updating'); if (api?.session) await saveNow('update'); setTimeout(() => location.reload(), 1500); }
+      seen = seen || v;
+    } catch { /* offline */ }
+  }, 30000);
+}
 
 // ---- economy ----
 export function earn(amount, label, toBank = false) {
@@ -82,8 +98,20 @@ export function earn(amount, label, toBank = false) {
   bus.emit('money', { amount, label });
 }
 // pays with cash first, then debit card (checking)
+// staff discount: 20% off in the shop you work at, while its own panel is open
+let shop = null;
+export const setShop = (id) => { shop = id; };
+export const getShop = () => shop;
+export const staffOff = () => !!shop && JOBS[st().jobs?.current]?.place === shop;
+// what the mayor decided with the residents (game/mayor.js): 'bus' free rides, 'sale' 15% off in the shops, 'pay' 25% more for a shift
+export const cityRule = (id) => (st().city?.policy?.[id] || 0) > st().time.minutes;
+export const saleNow = () => !!shop && cityRule('sale');
+// everything in the shops abroad costs more (game/regions.js sets the level of the place)
+let away = 1; export const setAway = (k) => { away = k; }; export const awayLevel = () => away;
+export const priceNow = (n) => (n > 0 && shop && away !== 1 ? Math.max(1, Math.round(n * away)) : n > 0 && (staffOff() || saleNow()) ? Math.max(1, Math.round(n * (staffOff() ? 0.8 : 0.85))) : n);
 export function pay(amount, label) {
   const s = st();
+  amount = priceNow(amount);
   if (s.bank.vip) amount = Math.max(0, Math.round(amount * 0.9));
   if (s.money + s.bank.checking < amount) return false;
   const fromCash = Math.min(s.money, amount);

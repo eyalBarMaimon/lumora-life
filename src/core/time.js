@@ -2,6 +2,7 @@
 // Day 1 is a Sunday. A year has 4 seasons of 7 days each.
 import { st, markDirty } from './state.js';
 import { bus } from './events.js';
+import { t } from './i18n.js';
 
 export const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 export const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
@@ -43,7 +44,10 @@ export function temperature(c = clock()) {
   return Math.round(base + daily + adj + (hash(c.day * 3) - 0.5) * 4);
 }
 
+// days until a season starts (0 = it is now)
+export const daysToSeason = (season, c = clock()) => (c.season === season ? 0 : ((season * 7 - ((c.day - 1) % 28)) + 28) % 28);
 export function isOpen(place, c = clock()) {
+  if (place.season != null && c.season !== place.season) return false;   // some places open for one season only
   if (!place.hours) return true;
   const [o, cl] = place.hours;
   if (o === 0 && cl === 24) return true;
@@ -62,3 +66,10 @@ export function tickTime(dt) {
   if (!last || last.minute !== c.minute) bus.emit('minute', c);
   last = c;
 }
+// frames are capped, so on a slow computer a fast-forward can fall short: finish it exactly, hour by hour
+export function catchUp(goal) {
+  speed = 1;
+  while (goal - st().time.minutes > 0.01) tickTime(Math.min(30, goal - st().time.minutes));
+}
+// "Open only in winter · opens in 5 days"
+export const seasonText = (p, c = clock()) => { const n = daysToSeason(p.season, c), a = t('season_only', { s: t('season_' + SEASONS[p.season]) }); return n ? `${a} · ${n === 1 ? t('season_tmr') : t('season_in', { n })}` : a; };

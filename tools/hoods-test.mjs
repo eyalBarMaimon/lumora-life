@@ -1,0 +1,59 @@
+// Lives in the seven neighborhoods: moves into houses, goes in and out, looks from the balcony, tries the attractions,
+// goes home from the city and comes back after a reload. node tools/hoods-test.mjs [picture-prefix] [a|b|c] (a, b = homes, c = things to do; all of it when left out)
+import { chromium } from 'playwright-core';
+import { ownTown } from './_town.mjs';
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const p = await browser.newPage({ viewport: { width: 1280, height: 800 } }); const errs = []; p.on('pageerror', (e) => /WebSocket/.test(e.message) || errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/WebSocket|vite|409/.test(m.text())) errs.push(m.text()); });
+await ownTown(p); await p.goto(process.env.LUMORA_URL || 'http://localhost:5199'); await p.waitForSelector('.ob-card', { timeout: 60000 }); await p.click('.ob-actions .btn.primary');
+const inputs = p.locator('.ob-card input'); await inputs.nth(0).fill('tr' + Math.random().toString().slice(2, 10)); await inputs.nth(1).fill('secret12'); await inputs.nth(2).fill('secret12'); await p.click('.ob-actions .btn.primary'); await p.waitForSelector('.code'); await p.click('.ob-actions .btn.primary');
+for (let i = 0; i < 9 && !(await p.$('.hud')); i++) { await p.waitForTimeout(700); if (await p.$('.hood')) await p.locator('.hood').nth(i % 4).click(); const inp = await p.$('.ob-card input:not([type=password])'); if (inp && (await inp.inputValue()).length < 2) await inp.fill('דנה'); await p.click('.ob-actions .btn.primary', { timeout: 3000 }).catch(() => {}); }
+await p.waitForSelector('.hud', { timeout: 30000 }); await p.waitForTimeout(2500); for (let i = 0; i < 3; i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(250); } await p.click('.tut-actions .btn.ghost', { timeout: 1500 }).catch(() => {}); await p.evaluate(() => { window.__lumora.st().tutorialDone = true; });
+const part = process.argv[3]; let fails = 0; const ok = (c, t) => { console.log(c ? 'ok  ' : 'FAIL', t); if (!c) fails++; };
+const until = async (f, a, ms = 12000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await p.evaluate(f, a)) return true; await p.waitForTimeout(150); } return false; };
+const ev = (f, a) => p.evaluate(f, a), R = (id) => until((id) => window.__lumora.regions.id === id && !window.__lumora.regions.busy, id, 15000);
+const out = process.argv[2]; let sn = 0; const shot = async (n) => { if (out) await p.screenshot({ path: `${out}-${sn++}-${n}.png` }); };
+
+
+const press = async (k = 'KeyE') => { await p.keyboard.press(k); await p.waitForTimeout(400); };
+const at = async (x, z, r = 0) => { await ev(([x, z, r]) => window.__lumora.player.teleport(474 + x, z, r, 99), [x, z, r]); await p.waitForTimeout(350); };
+const inHome = () => until(() => !!window.__lumora.interior()?.zones && window.__lumora.interiorPlace()?.home, null, 9000), out2 = () => until(() => !window.__lumora.interior(), null, 6000);
+const act = async (re) => { let r; for (let i = 0; i < 10; i++) { r = await act1(re); if (r === true) break; await p.waitForTimeout(250); } if (r !== true) console.log('     ', re, r); return r; };
+const act1 = (re) => ev((re) => { const z = window.__lumora.zone(); if (!z || !new RegExp(re).test((z.label?.he || '') + (z.label?.en || ''))) return 'other: ' + (z?.label?.he || z?.kind); z.act(); return true; }, re);
+await ev(() => { const s = window.__lumora.st(); s.money = 5000; });
+// the way in from the city: on foot along the new road
+await ev(() => window.__lumora.player.teleport(246, 60, 1.57)); ok(await until(() => window.__lumora.ctx.embeds.get('hoods').K, null, 25000), 'the neighborhoods are built');
+await ev(() => { window.__lumora.cam.yaw = -Math.PI / 2; }); await p.keyboard.down('KeyW'); ok(await until(() => window.__lumora.player.pos.x > 272, null, 15000), 'walked in from the city'); await p.keyboard.up('KeyW'); ok(await ev(() => !window.__lumora.regions.id), 'no portal: still in the city'); await p.waitForTimeout(700);
+// every house has its door, its sign and free ground in front of it
+const doors = await ev(async () => { const d = await import('/src/world/data.js'), l = window.__lumora, K = l.ctx.embeds.get('hoods').K, bad = []; let n = 0; for (const h of d.HOODS) for (const id of d.homesIn(h.id)) { n++; const q = d.doorOf(d.placeById[id]), x = q.x - 474 + Math.sin(q.rot) * 2, z = q.z + Math.cos(q.rot) * 2; if (!K.free(x, z, 0.45)) bad.push(id + ' blocked'); if (!K.zones.some((o) => o.kind === 'door' && o.id === id)) bad.push(id + ' no door'); for (let k = 0; k < 8; k++) if (!K.free(x + 0, z + Math.cos(q.rot) * k, 0.4)) { bad.push(id + ' path ' + k); break; } } return { n, bad }; });
+ok(doors.n === 42 && !doors.bad.length, `42 houses, all doors reachable ${doors.n} ${doors.bad.slice(0, 6)}`);
+// move into a free house of each neighborhood by the button, go in, look around, go out
+const HO = await ev(async () => (await import('/src/world/data.js')).HOODS.map((h) => h.id)); let last;
+for (const hd of part === 'a' ? HO.slice(0, 4) : part === 'b' ? HO.slice(4) : part === 'c' ? [] : HO) {
+  const id = await ev(async (hd) => { const d = await import('/src/world/data.js'), hm = await import('/src/game/homes.js'); await hm.refreshOwners(); return d.homesIn(hd).filter((i) => hm.isFree(i)).at(-1); }, hd); if (!id) { console.log('--  no free house in', hd); continue; }
+  await ev(async (id) => { const d = await import('/src/world/data.js'), q = d.doorOf(d.placeById[id]); window.__lumora.player.teleport(q.x + Math.sin(q.rot) * 0.8, q.z + Math.cos(q.rot) * 0.8, q.rot + Math.PI, 99); }, id); await p.waitForTimeout(500); if (!(await p.$('.home-offer'))) await press();
+  const offered = await p.waitForSelector('.home-offer .btn.primary', { timeout: 4000 }).catch(() => null); if (!offered) { ok(false, `${id}: no offer`); continue; } await offered.click(); ok(await until((id) => window.__lumora.st().profile.home === id, id, 6000), `${id}: moved in`);
+  await p.waitForTimeout(500); ok(await ev((id) => window.__lumora.ctx.embeds.get('hoods').K.signs.some((s) => /הבית שלי|Home ♥/.test(s.was)), id), `${id}: the sign says it is mine`);
+  await ev(() => window.__lumora.ctx.goHome()); ok(await inHome(), `${id}: inside`); await p.waitForTimeout(700);
+  await ev(() => { const l = window.__lumora, i = l.interior(); const s = i.spawn; l.player.teleport(s.x - 11.5, s.z, -Math.PI / 2); }); await p.waitForTimeout(500); await ev(() => { const l = window.__lumora; l.cam.yaw = Math.PI / 2; l.cam.pitch = 0.12; }); if (out) { await ev(() => { const l = window.__lumora, i = l.interior(); l.cam.override = { pos: new l.THREE.Vector3(i.spawn.x - 12.4, 2.2, 2.6), look: new l.THREE.Vector3(i.spawn.x - 60, -2, 2.6) }; }); await p.waitForTimeout(400); await shot('balcony-' + hd); await ev(() => { window.__lumora.cam.override = null; }); }
+  await ev(() => window.__lumora.ctx.goOut?.() ?? 0); await ev(() => { const l = window.__lumora, i = l.interior(), z = i.zones.find((q) => q.kind === 'exit'); l.player.teleport(z.x, z.z, 0); }); await p.waitForTimeout(500); if (await ev(() => !!window.__lumora.interior())) await press();
+  ok(await out2(), `${id}: went out`); const d = await ev(async (id) => { const d = await import('/src/world/data.js'), q = d.doorOf(d.placeById[id]), o = window.__lumora.player.pos; return Math.hypot(q.x - o.x, q.z - o.z); }, id); ok(d < 6, `${id}: stands in front of the house ${d.toFixed(1)}`); last = id; await p.waitForTimeout(400);
+}
+// things to do
+if (!part || part === 'c') {
+await at(82, -145.4, Math.PI); ok(await act('Water') === true, 'watering the flowers'); await p.waitForTimeout(1200); await shot('water'); ok(await ev(() => !!window.__lumora.st().worlds.hoods.water[0]), 'watering is saved'); await until(() => !window.__lumora.mayor.moments.now, null, 7000);
+await at(-101.5, 147.6); ok(await act('Pick') === true, 'picking a vegetable'); await until(() => !window.__lumora.mayor.moments.now, null, 6000); await p.waitForTimeout(500); ok(await ev(() => !/Pick/.test(window.__lumora.zone()?.label?.en || '')), 'a picked vegetable is gone until tomorrow');
+await at(-58, 144.6, Math.PI); ok(await act('wish') === true, 'the wishing well'); ok(await until(() => document.querySelector('.st3'), null, 6000), 'the well opens its scene'); await p.waitForTimeout(500); await ev(() => document.querySelector('.st3-x')?.click()); ok(await until(() => !document.querySelector('.st3'), null, 3000), 'and closes');
+await at(-132, -30.9 + 0.0, 0); ok((await act('Splash')) === true || (await (async () => { await at(-132, -25.1, 0); return act('Splash'); })()) === true, 'paint bucket'); await p.waitForTimeout(450); await shot('paint');
+await at(-129, -150); await shot('cloudgarden'); ok(await ev(() => window.__lumora.player.pos.y > 7), 'the cloud garden on the hill');
+for (const [n, x, z, r, re, ms] of [['hill slide', -87.5, -75.5, 0, 'hill|גבעה', 15000], ['pool slide', -24.3, -168, 0, 'Slide', 12000], ['sail', 128, 180, 0, 'Sail', 40000], ['balloon', 149, 26, 0, 'Balloon', 60000]]) { await at(x, z, r); const a = await act(re); ok(a === true, `${n}: starts ${a === true ? '' : a}`); await p.waitForTimeout(n === 'balloon' ? 9000 : n === 'pool slide' ? 500 : 1800); await shot(n.replace(' ', '')); ok(await ev(() => window.__lumora.regions.riding), `${n}: riding`); ok(await until(() => !window.__lumora.regions.riding, null, ms), `${n}: arrived`); await p.waitForTimeout(300); ok(await ev(() => window.__lumora.player.pos.y > -4 && window.__lumora.player.pos.y < 14), `${n}: feet on the ground`); }
+await at(164.8, 0, 1.57); await p.waitForTimeout(2600); ok(await ev(() => window.__lumora.ctx.embeds.get('hoods').K.glow > 0.6), 'the sky turns orange at the sunset'); await ev(() => { window.__lumora.cam.yaw = -Math.PI / 2; window.__lumora.cam.pitch = 0.1; }); await p.waitForTimeout(500); await shot('sunset');
+await at(7.5, 143.8, 0); ok(await act('free homes') === true, 'the housing board'); await p.waitForSelector('.hb-tab'); await p.locator('.hb-tab').nth(3).click(); await p.waitForTimeout(300); await shot('board'); await p.locator('.hb-home .btn').nth(1).click(); await p.waitForTimeout(1300); ok(await ev(() => { const o = window.__lumora.player.pos; return o.x < 384 && o.z < -90 && o.y > 7; }), 'the board brings you to the house');
+await shot('house');
+}
+// home from the city, and back after a reload
+if (part !== 'c') {
+await ev(() => window.__lumora.player.teleport(0, 24, Math.PI)); await p.waitForTimeout(700);
+await ev(() => window.__lumora.ctx.goHome()); ok(await inHome(), 'the home button works from the city'); await p.waitForTimeout(600); await ev(() => { const l = window.__lumora, i = l.interior(), z = i.zones.find((q) => q.kind === 'exit'); l.player.teleport(z.x, z.z, 0); }); await p.waitForTimeout(500); if (await ev(() => !!window.__lumora.interior())) await press(); ok(await out2() && await ev(() => window.__lumora.player.pos.x > 270 && !window.__lumora.regions.id), 'home stands in the city itself');
+await ev(() => window.__lumora.ctx.saveNow?.()); await p.waitForTimeout(6000); const mine = await ev(() => window.__lumora.st().profile.home); await p.reload(); await p.waitForSelector('.hud', { timeout: 60000 }); await p.waitForFunction(() => window.__lumora?.player, null, { timeout: 60000 }); await p.waitForTimeout(2500); ok(await ev(() => window.__lumora.player.pos.x > 270 && window.__lumora.player.pos.y > 1 && !window.__lumora.regions.id), 'after a reload you are back in your neighborhood'); ok(await ev((id) => window.__lumora.st().profile.home === id, last || mine), 'the home is still yours'); await p.waitForTimeout(1500); await shot('reload');
+}
+ok(!errs.length, 'no errors ' + errs.slice(0, 4).join(' | ')); console.log(fails ? `${fails} FAILED` : 'ALL PASS'); await browser.close(); process.exit(fails ? 1 : 0);

@@ -1,0 +1,26 @@
+// Every entrance in the city: walk up to it, press the action key, arrive, go back through the way home and stand next to the entrance.
+import { chromium } from 'playwright-core';
+import { ownTown } from './_town.mjs';
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const p = await browser.newPage({ viewport: { width: 1280, height: 800 } }); const errs = []; p.on('pageerror', (e) => /WebSocket/.test(e.message) || errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/WebSocket|vite|409/.test(m.text())) errs.push(m.text()); });
+await ownTown(p); await p.goto(process.env.LUMORA_URL || 'http://localhost:5199'); await p.waitForSelector('.ob-card', { timeout: 60000 }); await p.click('.ob-actions .btn.primary');
+const inputs = p.locator('.ob-card input'); await inputs.nth(0).fill('gt' + Math.random().toString().slice(2, 10)); await inputs.nth(1).fill('secret12'); await inputs.nth(2).fill('secret12'); await p.click('.ob-actions .btn.primary'); await p.waitForSelector('.code'); await p.click('.ob-actions .btn.primary');
+for (let i = 0; i < 9 && !(await p.$('.hud')); i++) { await p.waitForTimeout(700); if (await p.$('.hood')) await p.locator('.hood').nth(i % 4).click(); const inp = await p.$('.ob-card input:not([type=password])'); if (inp && (await inp.inputValue()).length < 2) await inp.fill('דנה'); await p.click('.ob-actions .btn.primary', { timeout: 3000 }).catch(() => {}); }
+await p.waitForSelector('.hud', { timeout: 30000 }); await p.waitForTimeout(2500); for (let i = 0; i < 3; i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(250); } await p.click('.tut-actions .btn.ghost', { timeout: 1500 }).catch(() => {}); await p.evaluate(() => { window.__lumora.st().tutorialDone = true; });
+let fails = 0; const ok = (c, t) => { console.log(c ? 'ok  ' : 'FAIL', t); if (!c) fails++; }; const until = async (f, a, ms = 12000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await p.evaluate(f, a)) return true; await p.waitForTimeout(150); } return false; };
+const G = await p.evaluate(async (src) => { const d = await import(src + '/world/data.js'); return d.PLACES.filter((q) => q.travel).map((q) => { const o = d.doorOf(q); return { id: q.id, to: q.travel, season: q.season, x: o.x, z: o.z, rot: o.rot }; }); }, process.env.LUMORA_SRC || '/src');
+ok(!G.some((g) => g.to === 'crystal'), 'the ship islands have no gate');
+for (const g of G) {
+  if (g.season != null) {   // shut in every other season, open in its own
+    const day = (d) => p.evaluate((d) => { window.__lumora.st().time.minutes = (d - 1) * 1440 + 720; }, d);
+    await day(((g.season + 1) % 4) * 7 + 3); await p.evaluate((g) => window.__lumora.player.teleport(g.x, g.z, g.rot + Math.PI), g); await p.waitForTimeout(500); await p.keyboard.press('KeyE'); await p.waitForTimeout(1500); ok(!(await p.evaluate(() => window.__lumora.regions.id || window.__lumora.regions.busy)), `${g.id} is shut in another season`);
+    await day(g.season * 7 + 3); await p.waitForTimeout(400);
+  }
+  await p.evaluate((g) => { const l = window.__lumora; l.player.teleport(g.x + Math.sin(g.rot) * 5, g.z + Math.cos(g.rot) * 5, g.rot + Math.PI); l.cam.yaw = g.rot; }, g); await p.waitForTimeout(500);
+  await p.keyboard.down('KeyW'); await until((g) => { const q = window.__lumora.player.pos; return window.__lumora.regions.id || Math.hypot(q.x - g.x, q.z - g.z) < 1.6; }, g, 4000); await p.keyboard.up('KeyW'); if (!(await p.evaluate(() => window.__lumora.regions.busy))) await p.keyboard.press('KeyE');
+  const arrived = await until((g) => window.__lumora.regions.id === g.to && !window.__lumora.regions.busy, g); ok(arrived, `${g.id} opens ${g.to}`); if (!arrived) continue; await p.waitForTimeout(500);
+  const back = await p.evaluate(() => { const l = window.__lumora, z = l.regions.current.out.zones.find((q) => /city|Back through|Out through/i.test(q.label?.en || '')); if (!z) return false; l.player.teleport(z.x, z.z, 0, 99); return true; }); if (!back) { ok(false, 'no way home'); await p.evaluate(() => window.__lumora.regions.travel('city')); continue; }
+  await p.waitForTimeout(400); await p.keyboard.press('KeyE'); const home = await until(() => !window.__lumora.regions.current && !window.__lumora.regions.busy); const d = await p.evaluate((g) => { const q = window.__lumora.player.pos; return Math.hypot(q.x - g.x, q.z - g.z); }, g); ok(home && d < 8, `${g.id} way home, ${d.toFixed(1)} m from the entrance` + (home ? '' : ` (${await p.evaluate(() => { const r = window.__lumora.regions; return `${r.id} busy ${r.busy} zone ${window.__lumora.zone()?.id} panel ${!!document.querySelector('.panel')}`; })})`)); if (!home) await p.evaluate(() => window.__lumora.regions.travel('city'));
+}
+{ const g = G.find((q) => q.season != null); await p.evaluate((g) => { window.__lumora.st().time.minutes = (g.season * 7 + 6) * 1440 + 1434; return window.__lumora.regions.travel(g.to); }, g); ok(await until(() => !window.__lumora.regions.current && !window.__lumora.regions.busy, null, 25000), 'a ride home when the season ends'); }
+ok(!errs.length, `no errors ${[...new Set(errs)].slice(0, 4).join(' | ')}`); console.log(fails ? `${fails} FAILED` : 'ALL PASS'); await browser.close(); process.exit(fails ? 1 : 0);
